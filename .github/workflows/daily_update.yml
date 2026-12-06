@@ -2,9 +2,11 @@ name: Daily Diesel Price Update
 
 on:
   schedule:
-    # Runs every day at 14:00 UTC (9:00 AM EST / 10:00 AM EDT)
     - cron: "0 14 * * *"
-  workflow_dispatch: # Allows you to trigger a manual run anytime
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   update:
@@ -21,7 +23,12 @@ jobs:
       - name: Install dependencies
         run: pip install beautifulsoup4 requests
 
-      - name: Update Gist with AAA diesel prices
-        env:
-          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+      - name: Fetch EIA diesel prices
         run: python update_gist.py
+
+      - name: Save diesel_prices.json to repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add diesel_prices.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update daily diesel prices" && git push)
