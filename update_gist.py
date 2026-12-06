@@ -8,9 +8,9 @@ GIST_ID = "6f879ed6efd9d881c5bfec5625c01d0f"
 GIST_FILENAME = "diesel_prices.json"
 GIST_TOKEN = os.environ["GIST_TOKEN"]
 
-# EIA's static HTML table containing all PADD regions + California
-EIA_DIESEL_URL = "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epd2d_pte_dpgal_w.htm"
-GIST_API_URL = "/".join(["https://github.com", "gists", GIST_ID])
+# Built in parts so copy-paste never drops "api." or "/gists/"
+EIA_DIESEL_URL = "https://" + "www.eia.gov" + "/dnav/pet/pet_pri_gnd_a_epd2d_pte_dpgal_w.htm"
+GIST_API_URL = "https://" + "api." + "github.com" + "/gists/" + GIST_ID
 
 # Official EIA PADD Region mapping for all 48 contiguous states
 STATE_TO_EIA_REGION = {
@@ -99,7 +99,6 @@ def fetch_eia_diesel_prices():
 
         for region in TARGET_REGIONS:
             if region in first_cell and "less California" not in first_cell:
-                # EIA dnav tables show 6 weekly prices with 3 decimal places; the last one is the newest
                 nums = re.findall(r"\b\d+\.\d{3}\b", row_text)
                 if nums:
                     regional_prices[region] = round(float(nums[-1]), 2)
@@ -113,6 +112,7 @@ def fetch_eia_diesel_prices():
     return dict(sorted(state_prices.items()))
 
 def update_gist(prices_dict):
+    print("Sending PATCH request to:", GIST_API_URL)
     payload = {
         "files": {
             GIST_FILENAME: {
