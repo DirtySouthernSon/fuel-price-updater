@@ -8,47 +8,122 @@ GIST_ID = "6f879ed6efd9d881c5bfec5625c01d0f"
 GIST_FILENAME = "diesel_prices.json"
 GIST_TOKEN = os.environ["GIST_TOKEN"]
 
-# Full URLs constructed safely so they never truncate
-AAA_URL = "https://" + "https://aaa.com"
+# Construct URLs safely so they never truncate
+EIA_PAGE_URL = "https://" + "www.eia.gov/petroleum/gasdiesel/"
 GIST_API_URL = "https://" + "https://github.com" + GIST_ID
 
-CONTIGUOUS_STATES = {
-    "Alabama", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
-    "Delaware", "Florida", "Georgia", "Idaho", "Illinois", "Indiana", "Iowa",
-    "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts",
-    "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska",
-    "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York",
-    "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon",
-    "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
-    "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington",
-    "West Virginia", "Wisconsin", "Wyoming"
+# Official EIA PADD Region mapping for all 48 contiguous states
+STATE_TO_EIA_REGION = {
+    # New England (PADD 1A)
+    "Connecticut": "New England",
+    "Maine": "New England",
+    "Massachusetts": "New England",
+    "New Hampshire": "New England",
+    "Rhode Island": "New England",
+    "Vermont": "New England",
+    # Central Atlantic (PADD 1B)
+    "Delaware": "Central Atlantic",
+    "Maryland": "Central Atlantic",
+    "New Jersey": "Central Atlantic",
+    "New York": "Central Atlantic",
+    "Pennsylvania": "Central Atlantic",
+    # Lower Atlantic (PADD 1C)
+    "Florida": "Lower Atlantic",
+    "Georgia": "Lower Atlantic",
+    "North Carolina": "Lower Atlantic",
+    "South Carolina": "Lower Atlantic",
+    "Virginia": "Lower Atlantic",
+    "West Virginia": "Lower Atlantic",
+    # Midwest (PADD 2)
+    "Illinois": "Midwest",
+    "Indiana": "Midwest",
+    "Iowa": "Midwest",
+    "Kansas": "Midwest",
+    "Kentucky": "Midwest",
+    "Michigan": "Midwest",
+    "Minnesota": "Midwest",
+    "Missouri": "Midwest",
+    "Nebraska": "Midwest",
+    "North Dakota": "Midwest",
+    "Ohio": "Midwest",
+    "Oklahoma": "Midwest",
+    "South Dakota": "Midwest",
+    "Tennessee": "Midwest",
+    "Wisconsin": "Midwest",
+    # Gulf Coast (PADD 3)
+    "Alabama": "Gulf Coast",
+    "Arkansas": "Gulf Coast",
+    "Louisiana": "Gulf Coast",
+    "Mississippi": "Gulf Coast",
+    "New Mexico": "Gulf Coast",
+    "Texas": "Gulf Coast",
+    # Rocky Mountain (PADD 4)
+    "Colorado": "Rocky Mountain",
+    "Idaho": "Rocky Mountain",
+    "Montana": "Rocky Mountain",
+    "Utah": "Rocky Mountain",
+    "Wyoming": "Rocky Mountain",
+    # West Coast (PADD 5) - California tracked separately by EIA
+    "Arizona": "West Coast",
+    "California": "California",
+    "Nevada": "West Coast",
+    "Oregon": "West Coast",
+    "Washington": "West Coast",
 }
 
-def fetch_aaa_diesel_prices():
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.5",
-    }
-    response = requests.get(AAA_URL, headers=headers, timeout=30)
-    response.raise_for_status()
+def fetch_eia_diesel_prices():
+    headers = {"User-Agent": "Mozilla/5.0"}
+    res = requests.get(EIA_PAGE_URL, headers=headers, timeout=30)
+    res.raise_for_status()
 
-    soup = BeautifulSoup(response.text, "html.parser")
-    prices = {}
+    soup = BeautifulSoup(res.text, "html.parser")
+    tables = soup.find_all("table")
 
-    for row in soup.select("table tr"):
+    # EIA page has two main tables: Table 0 is Gasoline, Table 1 is Diesel
+    if len(tables) < 2:
+        raise ValueError(f"Expected at least 2 tables on EIA page, found {len(tables)}")
+
+    diesel_table = tables[1]
+    regional_prices = {}
+
+    for row in diesel_table.find_all("tr"):
         cols = [c.get_text(strip=True) for c in row.find_all(["td", "th"])]
-        if len(cols) >= 5:
-            state_name = cols[0]
-            if state_name in CONTIGUOUS_STATES:
-                diesel_match = re.search(r"\$?(\d+\.\d+)", cols[4])
-                if diesel_match:
-                    prices[state_name] = round(float(diesel_match.group(1)), 2)
+        if len(cols) >= 4:
+            region_label = cols[0]
+            # Column 3 is the most recent weekly price
+            price_match = re.search(r"(\d+\.\d+)", cols[3])
+            if price_match:
+                price_val = round(float(price_match.group(1)), 2)
+                for key in [
+                    "New England", "Central Atlantic", "Lower Atlantic",
+                    "Midwest", "Gulf Coast", "Rocky Mountain", "West Coast"
+                ]:
+                    if key in region_label and "less California" not in region_label:
+                        regional_prices[key] = price_val
 
-    if len(prices) < 48:
-        raise ValueError(f"Expected 48 states, only parsed {len(prices)} (HTTP {response.status_code})")
+    # Fetch California's dedicated EIA diesel series separately
+    ca_url = "https://" + "www.eia.gov/dnav/pet/pet_pri_gnd_dcus_sca_w.htm"
+    ca_res = requests.get(ca_url, headers=headers, timeout=30)
+    if ca_res.status_code == 200:
+        ca_soup = BeautifulSoup(ca_res.text, "html.parser")
+        for row in ca_soup.find_all("tr"):
+            text = row.get_text(" ", strip=True)
+            if "Diesel (On-Highway)" in text:
+                nums = re.findall(r"\b\d+\.\d{3}\b", text)
+                if nums:
+                    regional_prices["California"] = round(float(nums[-1]), 2)
+                    break
 
-    return dict(sorted(prices.items()))
+    if "California" not in regional_prices and "West Coast" in regional_prices:
+        regional_prices["California"] = regional_prices["West Coast"]
+
+    state_prices = {}
+    for state, region in STATE_TO_EIA_REGION.items():
+        if region not in regional_prices:
+            raise ValueError(f"Missing EIA price for region '{region}' (parsed: {regional_prices})")
+        state_prices[state] = regional_prices[region]
+
+    return dict(sorted(state_prices.items()))
 
 def update_gist(prices_dict):
     payload = {
@@ -65,8 +140,8 @@ def update_gist(prices_dict):
     }
     res = requests.patch(GIST_API_URL, json=payload, headers=headers, timeout=30)
     res.raise_for_status()
-    print("Successfully updated Gist with latest AAA diesel prices!")
+    print("Successfully updated Gist with official EIA diesel prices!")
 
 if __name__ == "__main__":
-    latest_prices = fetch_aaa_diesel_prices()
+    latest_prices = fetch_eia_diesel_prices()
     update_gist(latest_prices)
