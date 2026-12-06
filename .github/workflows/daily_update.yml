@@ -1,0 +1,27 @@
+name: Daily Diesel Price Update
+
+on:
+  schedule:
+    # Runs every day at 14:00 UTC (9:00 AM EST / 10:00 AM EDT)
+    - cron: "0 14 * * *"
+  workflow_dispatch: # Allows you to trigger a manual run anytime
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install beautifulsoup4
+
+      - name: Update Gist with AAA diesel prices
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+        run: python update_gist.py
