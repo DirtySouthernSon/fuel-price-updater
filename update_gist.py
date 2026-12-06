@@ -8,9 +8,9 @@ GIST_ID = "6f879ed6efd9d881c5bfec5625c01d0f"
 GIST_FILENAME = "diesel_prices.json"
 GIST_TOKEN = os.environ["GIST_TOKEN"]
 
-# Construct URLs safely so they never truncate
-EIA_PAGE_URL = "https://" + "www.eia.gov/petroleum/gasdiesel/"
-GIST_API_URL = "https://" + "https://github.com" + GIST_ID
+# EIA's static HTML table containing all PADD regions + California
+EIA_DIESEL_URL = "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epd2d_pte_dpgal_w.htm"
+GIST_API_URL = f"https://github.com{GIST_ID}"
 
 # Official EIA PADD Region mapping for all 48 contiguous states
 STATE_TO_EIA_REGION = {
@@ -71,51 +71,38 @@ STATE_TO_EIA_REGION = {
     "Washington": "West Coast",
 }
 
+TARGET_REGIONS = [
+    "New England",
+    "Central Atlantic",
+    "Lower Atlantic",
+    "Midwest",
+    "Gulf Coast",
+    "Rocky Mountain",
+    "West Coast",
+    "California",
+]
+
 def fetch_eia_diesel_prices():
     headers = {"User-Agent": "Mozilla/5.0"}
-    res = requests.get(EIA_PAGE_URL, headers=headers, timeout=30)
+    res = requests.get(EIA_DIESEL_URL, headers=headers, timeout=30)
     res.raise_for_status()
 
     soup = BeautifulSoup(res.text, "html.parser")
-    tables = soup.find_all("table")
-
-    # EIA page has two main tables: Table 0 is Gasoline, Table 1 is Diesel
-    if len(tables) < 2:
-        raise ValueError(f"Expected at least 2 tables on EIA page, found {len(tables)}")
-
-    diesel_table = tables[1]
     regional_prices = {}
 
-    for row in diesel_table.find_all("tr"):
-        cols = [c.get_text(strip=True) for c in row.find_all(["td", "th"])]
-        if len(cols) >= 4:
-            region_label = cols[0]
-            # Column 3 is the most recent weekly price
-            price_match = re.search(r"(\d+\.\d+)", cols[3])
-            if price_match:
-                price_val = round(float(price_match.group(1)), 2)
-                for key in [
-                    "New England", "Central Atlantic", "Lower Atlantic",
-                    "Midwest", "Gulf Coast", "Rocky Mountain", "West Coast"
-                ]:
-                    if key in region_label and "less California" not in region_label:
-                        regional_prices[key] = price_val
+    for row in soup.find_all("tr"):
+        cells = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
+        if not cells:
+            continue
+        first_cell = cells[0]
+        row_text = " ".join(cells)
 
-    # Fetch California's dedicated EIA diesel series separately
-    ca_url = "https://" + "www.eia.gov/dnav/pet/pet_pri_gnd_dcus_sca_w.htm"
-    ca_res = requests.get(ca_url, headers=headers, timeout=30)
-    if ca_res.status_code == 200:
-        ca_soup = BeautifulSoup(ca_res.text, "html.parser")
-        for row in ca_soup.find_all("tr"):
-            text = row.get_text(" ", strip=True)
-            if "Diesel (On-Highway)" in text:
-                nums = re.findall(r"\b\d+\.\d{3}\b", text)
+        for region in TARGET_REGIONS:
+            if region in first_cell and "less California" not in first_cell:
+                # EIA dnav tables show 6 weekly prices with 3 decimal places; the last one is the newest
+                nums = re.findall(r"\b\d+\.\d{3}\b", row_text)
                 if nums:
-                    regional_prices["California"] = round(float(nums[-1]), 2)
-                    break
-
-    if "California" not in regional_prices and "West Coast" in regional_prices:
-        regional_prices["California"] = regional_prices["West Coast"]
+                    regional_prices[region] = round(float(nums[-1]), 2)
 
     state_prices = {}
     for state, region in STATE_TO_EIA_REGION.items():
