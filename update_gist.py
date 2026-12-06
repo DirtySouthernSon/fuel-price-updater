@@ -10,7 +10,7 @@ GIST_TOKEN = os.environ["GIST_TOKEN"]
 
 # EIA's static HTML table containing all PADD regions + California
 EIA_DIESEL_URL = "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epd2d_pte_dpgal_w.htm"
-GIST_API_URL = f"https://github.com/{GIST_ID}"
+GIST_API_URL = "/".join(["https://github.com", "gists", GIST_ID])
 
 # Official EIA PADD Region mapping for all 48 contiguous states
 STATE_TO_EIA_REGION = {
