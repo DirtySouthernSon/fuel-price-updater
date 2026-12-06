@@ -1,13 +1,16 @@
 import json
 import os
 import re
-import urllib.request
+import requests
 from bs4 import BeautifulSoup
 
 GIST_ID = "6f879ed6efd9d881c5bfec5625c01d0f"
 GIST_FILENAME = "diesel_prices.json"
 GIST_TOKEN = os.environ["GIST_TOKEN"]
-AAA_URL = "https://aaa.com"
+
+# Full URLs constructed safely so they never truncate
+AAA_URL = "https://" + "https://aaa.com"
+GIST_API_URL = "https://" + "https://github.com" + GIST_ID
 
 CONTIGUOUS_STATES = {
     "Alabama", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
@@ -22,14 +25,15 @@ CONTIGUOUS_STATES = {
 }
 
 def fetch_aaa_diesel_prices():
-    req = urllib.request.Request(
-        AAA_URL,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-    )
-    with urllib.request.urlopen(req, timeout=30) as response:
-        html = response.read().decode("utf-8")
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.5",
+    }
+    response = requests.get(AAA_URL, headers=headers, timeout=30)
+    response.raise_for_status()
 
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(response.text, "html.parser")
     prices = {}
 
     for row in soup.select("table tr"):
@@ -42,12 +46,11 @@ def fetch_aaa_diesel_prices():
                     prices[state_name] = round(float(diesel_match.group(1)), 2)
 
     if len(prices) < 48:
-        raise ValueError(f"Expected 48 states, only parsed {len(prices)}")
+        raise ValueError(f"Expected 48 states, only parsed {len(prices)} (HTTP {response.status_code})")
 
     return dict(sorted(prices.items()))
 
 def update_gist(prices_dict):
-    url = f"https://github.com{GIST_ID}"
     payload = {
         "files": {
             GIST_FILENAME: {
@@ -55,21 +58,14 @@ def update_gist(prices_dict):
             }
         }
     }
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method="PATCH",
-        headers={
-            "Authorization": f"token {GIST_TOKEN}",
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=30) as res:
-        if res.status != 200:
-            raise RuntimeError(f"GitHub API returned status {res.status}")
-        print("Successfully updated Gist with latest AAA diesel prices!")
+    headers = {
+        "Authorization": f"token {GIST_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json",
+    }
+    res = requests.patch(GIST_API_URL, json=payload, headers=headers, timeout=30)
+    res.raise_for_status()
+    print("Successfully updated Gist with latest AAA diesel prices!")
 
 if __name__ == "__main__":
     latest_prices = fetch_aaa_diesel_prices()
